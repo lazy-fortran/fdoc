@@ -191,17 +191,25 @@ recursive subroutine expand_file_includes(lines, options, depth)
     type(markdown_options_t), intent(in) :: options         !! what rendering depends on
     integer, intent(in) :: depth                            !! how many includes deep this is
     type(string_t), allocatable :: out(:), included(:)
-    character(len=:), allocatable :: contents, msg, path, before, after
+    character(len=:), allocatable :: contents, msg, path, before, after, fence
     integer :: k, a, b, stat, j
 
     if (depth > 16) return
     if (.not. allocated(options%base_path)) return
     if (.not. any([(index(lines(k)%s, '{!') > 0, k=1, size(lines))])) return
     allocate (out(0))
+    fence = ''
     do k = 1, size(lines)
+        call track_fence(lines(k)%s, fence)
         a = index(lines(k)%s, '{!')
         b = 0
         if (a > 0) b = index(lines(k)%s(a + 2:), '!}')
+        ! A directive shown as code stays text: in a code span, or in a fenced block unless it
+        ! is the whole line, which is how a file is put into a fence.
+        if (a > 0 .and. b > 0) then
+            if (mod(count_char(lines(k)%s(:a - 1), '`'), 2) == 1) b = 0
+            if (len(fence) > 0 .and. strip(lines(k)%s) /= lines(k)%s(a:a + b + 2)) b = 0
+        end if
         if (a == 0 .or. b == 0) then
             call push(out, lines(k)%s)
             cycle
@@ -232,6 +240,37 @@ recursive subroutine expand_file_includes(lines, options, depth)
     end do
     call move_alloc(out, lines)
 end subroutine expand_file_includes
+
+!> Follow fenced code: `fence` is the open fence, or `''` outside one.
+subroutine track_fence(line, fence)
+    character(len=*), intent(in) :: line                    !! the line
+    character(len=:), allocatable, intent(inout) :: fence   !! the open fence
+    character(len=:), allocatable :: s
+    integer :: n
+
+    s = strip(line)
+    if (len(s) < 3) return
+    if (s(1:3) /= '```' .and. s(1:3) /= '~~~') return
+    n = verify(s, s(1:1)) - 1
+    if (n < 0) n = len(s)
+    if (len(fence) == 0) then
+        fence = s(1:n)
+    else if (s(1:1) == fence(1:1) .and. n >= len(fence) .and. len_trim(s(n + 1:)) == 0) then
+        fence = ''
+    end if
+end subroutine track_fence
+
+!> How often `c` occurs in `text`.
+pure integer function count_char(text, c) result(n)
+    character(len=*), intent(in) :: text    !! the text
+    character, intent(in) :: c              !! the character
+    integer :: k
+
+    n = 0
+    do k = 1, len(text)
+        if (text(k:k) == c) n = n + 1
+    end do
+end function count_char
 
 !> The admonition type that starts at `line`, or `''`, with where it is and what follows it.
 subroutine admonition_start(line, prefix, kind, rest)
@@ -2251,7 +2290,10 @@ subroutine inline_entity(text, i, out, used)
     call add(out, '&amp;')
 end subroutine inline_entity
 
-!> Handle `$`: display math or an environment variable.
+!> Handle `$`: display math, inline math or an environment variable.
+!>
+!> Inline math follows GitHub: `$x$` with no space just inside either `$`, and no digit right
+!> after the closing one, so `$5 and $6` stays text.
 subroutine inline_dollar(text, i, out, used)
     character(len=*), intent(in) :: text    !! the text
     integer, intent(in) :: i                !! where it is
@@ -2268,6 +2310,12 @@ subroutine inline_dollar(text, i, out, used)
             call math(text(i + 2:i + close), .true., out)
             used = close + 3
         end if
+    else if (text(i + 1:i + 1) /= '{' .and. text(i + 1:i + 1) /= ' ') then
+        close = inline_math_end(text, i + 1)
+        if (close > 0) then
+            call math(text(i + 1:close - 1), .false., out)
+            used = close - i + 1
+        end if
     else if (text(i + 1:i + 1) == '{') then
         close = index(text(i + 2:), '}')
         if (close > 1) then
@@ -2282,6 +2330,31 @@ subroutine inline_dollar(text, i, out, used)
         end if
     end if
 end subroutine inline_dollar
+
+!> Where the inline math that starts at `first` ends with a `$`, or 0.
+pure integer function inline_math_end(text, first) result(close)
+    character(len=*), intent(in) :: text    !! the text
+    integer, intent(in) :: first            !! the first character after the opening `$`
+    integer :: k
+
+    close = 0
+    k = first
+    do while (k <= len(text))
+        if (text(k:k) == '\') then
+            k = k + 2
+            cycle
+        end if
+        if (text(k:k) == '$') then
+            if (k == first .or. text(k - 1:k - 1) == ' ') return
+            if (k < len(text)) then
+                if (index('0123456789', text(k + 1:k + 1)) > 0) return
+            end if
+            close = k
+            return
+        end if
+        k = k + 1
+    end do
+end function inline_math_end
 
 !> The end of the `[...]` that opens at `i`, or 0.
 pure integer function bracket_end(text, i)

@@ -26,6 +26,8 @@ subroutine collect_markdown(testsuite)
                 new_unittest("tables", test_tables), &
                 new_unittest("footnotes", test_footnotes), &
                 new_unittest("math", test_math), &
+                new_unittest("inline math between dollars", test_dollar_math), &
+                new_unittest("include directives shown as code", test_include_as_code), &
                 new_unittest("table of contents", test_toc), &
                 new_unittest("typographic punctuation", test_smarty) &
                 ]
@@ -137,6 +139,38 @@ subroutine test_math(error)
     type(error_type), allocatable, intent(out) :: error  !! the failure, if any
     call expect(error, 'a \(x_1*y*z\) b', '<p>a <script type="math/tex">x_1*y*z</script> b</p>')
 end subroutine test_math
+
+!> Checks: inline math between dollars, as GitHub writes it, and dollars that stay text.
+subroutine test_dollar_math(error)
+    type(error_type), allocatable, intent(out) :: error  !! the failure, if any
+    call expect(error, '$x_1$ costs $5 and $6', '<p><script type="math/tex">x_1</script> costs $5 and $6</p>')
+    if (allocated(error)) return
+    call expect(error, 'a $ b$', '<p>a $ b$</p>')
+end subroutine test_dollar_math
+
+!> Checks: an include directive in a code span or inside a fence stays text, while one that is a
+!> whole line in a fence brings the file in.
+subroutine test_include_as_code(error)
+    type(error_type), allocatable, intent(out) :: error  !! the failure, if any
+    type(markdown_options_t) :: options
+    character(len=:), allocatable :: html
+    integer :: unit
+
+    open (newunit=unit, file='fdoc_include_test.txt', status='replace', action='write')
+    write (unit, '(a)') 'included'
+    close (unit)
+    options%base_path = '.'
+    call markdown_to_html('use `{!fdoc_include_test.txt!}` here', options, html)
+    call check(error, index(html, '{!fdoc_include_test.txt!}') > 0 .and. index(html, 'included') == 0, html)
+    if (allocated(error)) return
+    call markdown_to_html('```'//NL//'x {!fdoc_include_test.txt!}'//NL//'```', options, html)
+    call check(error, index(html, '{!fdoc_include_test.txt!}') > 0, html)
+    if (allocated(error)) return
+    call markdown_to_html('```'//NL//'{!fdoc_include_test.txt!}'//NL//'```', options, html)
+    open (newunit=unit, file='fdoc_include_test.txt', status='old')
+    close (unit, status='delete')
+    call check(error, index(html, 'included') > 0 .and. index(html, '{!') == 0, html)
+end subroutine test_include_as_code
 
 !> Checks: table of contents.
 subroutine test_toc(error)
