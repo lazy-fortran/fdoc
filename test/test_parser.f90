@@ -31,6 +31,7 @@ subroutine collect_parser(testsuite)
                 new_unittest("derived types and bindings", test_type), &
                 new_unittest("interface blocks", test_interfaces), &
                 new_unittest("metadata in doc comments", test_metadata), &
+                new_unittest("a first doc line like Word: text stays text", test_word_colon), &
                 new_unittest("labelled do loops", test_labelled_do), &
                 new_unittest("several bindings on a line", test_several_bindings), &
                 new_unittest("common blocks", test_common), &
@@ -339,6 +340,20 @@ subroutine test_metadata(error)
     if (allocated(error)) return
     call check(error, l%box(m)%e%display(1)%s, 'private')
 end subroutine test_metadata
+
+!> Checks: a doc block whose first line starts with a word and a colon that is no metadata key keeps
+!> that line as text.
+subroutine test_word_colon(error)
+    type(error_type), allocatable, intent(out) :: error  !! the failure, if any
+    type(entity_list_t) :: l
+    integer :: m
+
+    call parse('module m'//NL//'!! QAGP: QAGS with break points'//NL//'!! at each kink'//NL//'end module m'//NL, l)
+    m = find(l, E_MODULE, 'm')
+    call check(error, index(join(l%box(m)%e%doc, '|'), 'QAGP: QAGS with break points') > 0)
+    if (allocated(error)) return
+    call check(error, size(l%box(m)%e%meta), 0)
+end subroutine test_word_colon
 
 !> Checks: labelled do loops.
 subroutine test_labelled_do(error)

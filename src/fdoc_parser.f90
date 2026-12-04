@@ -603,20 +603,19 @@ subroutine set_doc(e, s, lines)
         return
     end if
     work = lines
+    allocate (moved(0))
     if (s%doxygen) then
         ! doxygen commands such as `@brief text` are metadata, wherever they are
-        allocate (moved(0))
         do k = 1, size(work)
             call doxygen_meta(work(k)%s, moved)
         end do
-        work = [moved, work]
     end if
-    if (size(work) == 1) then
-        at = index(work(1)%s, ':')
-        if (at > 0) then
-            if (index(META_KEYS, ' '//lowercase(strip(work(1)%s(:at - 1)))//' ') == 0) work = [string_t(''), work]
-        end if
+    ! A first line such as `QAGP: ...` is text unless it starts with a metadata key.
+    at = index(work(1)%s, ':')
+    if (at > 0) then
+        if (index(META_KEYS, ' '//lowercase(strip(work(1)%s(:at - 1)))//' ') == 0) work = [string_t(''), work]
     end if
+    work = [moved, work]
     call parse_metadata(join(work, achar(10)), meta)
     call move_alloc(meta%body, e%doc)
     deallocate (e%meta)
