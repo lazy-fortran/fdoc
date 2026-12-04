@@ -16,11 +16,11 @@ module fdoc
 !! ```
 use iso_fortran_env, only: error_unit, output_unit
 use ffmt_fs, only: parent_directory
-use fdoc_util, only: string_t
+use fdoc_util, only: string_t, starts_with
 use fdoc_cli, only: args_t, parse_args, apply_args, usage, VERSION, ACTION_HELP, ACTION_VERSION, ACTION_DUMP, &
                     ACTION_DUMP_LINKS, ACTION_MARKDOWN
 use fdoc_settings, only: settings_t, check_settings, finish_settings, dump_settings, map_entry_t
-use fdoc_project_file, only: load_project, apply_toml_string
+use fdoc_project_file, only: load_project, apply_toml_string, drop_title
 use fdoc_project, only: project_t, load_project_sources, correlate, prune
 use fdoc_output, only: write_modules
 use fdoc_links, only: link_project, dump_links
@@ -117,6 +117,11 @@ integer function run(args) result(status)
     call render_documentation(p, s, options)
     call base_options(s, '.', front_options)
     if (allocated(options%abbreviations)) front_options%abbreviations = options%abbreviations
+    ! The front page is often README.md, whose links into page_dir must lead into page/.
+    if (allocated(s%page_dir)) then
+        if (starts_with(s%page_dir, s%directory//'/')) front_options%page_prefix = s%page_dir(len(s%directory) + 2:)//'/'
+    end if
+    if (allocated(s%project)) call drop_title(body, s%project)
     call render_text(p, front_options, 0, '', body, front)
     call load_pages(p, s, options, static)
     call write_site(p, s, front, static, pages, stat, errmsg)

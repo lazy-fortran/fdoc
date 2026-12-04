@@ -1,7 +1,7 @@
 module test_project_file
 !! Project file metadata, which must split exactly as FORD splits it.
 use testdrive, only: new_unittest, unittest_type, error_type, check
-use fdoc_project_file, only: parse_metadata, metadata_t, load_project
+use fdoc_project_file, only: parse_metadata, metadata_t, load_project, drop_title
 use fdoc_settings, only: settings_t
 use fdoc_shell, only: make_directory
 use fdoc_util, only: join, write_whole_file
@@ -26,11 +26,26 @@ subroutine collect_project_file(testsuite)
                 new_unittest("no metadata", test_no_metadata), &
                 new_unittest("keys are lowercased", test_case), &
                 new_unittest("settings in fpm.toml", test_fpm_table), &
-                new_unittest("fpm.toml without a table", test_fpm_no_table) &
+                new_unittest("fpm.toml without a table", test_fpm_no_table), &
+                new_unittest("a front page heading that repeats the project name", test_drop_title) &
                 ]
 end subroutine collect_project_file
 
 !> Checks: plain metadata.
+!> Checks: a README heading naming the project is dropped, other headings stay.
+subroutine test_drop_title(error)
+    type(error_type), allocatable, intent(out) :: error  !! the failure, if any
+    character(len=:), allocatable :: body
+
+    body = NL//'# MyLib'//NL//'Text.'
+    call drop_title(body, 'mylib')
+    call check(error, body, 'Text.')
+    if (allocated(error)) return
+    body = '# Overview'//NL//'Text.'
+    call drop_title(body, 'mylib')
+    call check(error, body, '# Overview'//NL//'Text.')
+end subroutine test_drop_title
+
 subroutine test_plain(error)
     type(error_type), allocatable, intent(out) :: error  !! the failure, if any
     type(metadata_t) :: m

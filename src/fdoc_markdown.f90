@@ -55,6 +55,7 @@ type :: markdown_options_t
     procedure(link_resolver), pointer, nopass :: resolver => null() !! finds `[[...]]` links
     class(*), pointer :: resolver_data => null()    !! passed to `resolver`
     type(map_entry_t), allocatable :: abbreviations(:)  !! abbreviations that apply everywhere
+    character(len=:), allocatable :: page_prefix    !! where the static pages are, from the text, ending in `/`
 end type markdown_options_t
 
 type :: node_t
@@ -2085,7 +2086,7 @@ recursive subroutine inline(t, text, options, out, depth)
             call inline_bracket(t, text, i, options, out, depth, used)
         case ('!')
             if (i < n) then
-                if (text(i + 1:i + 1) == '[') call inline_image(t, text, i, out, used)
+                if (text(i + 1:i + 1) == '[') call inline_image(t, text, i, options, out, used)
             end if
         case ('<')
             call inline_angle(text, i, out, used)
@@ -2529,7 +2530,7 @@ recursive subroutine write_link(t, label, url, title, options, out, depth)
     integer, intent(in) :: depth                    !! how deeply this is nested
 
     call add(out, '<a href="')
-    call html_escape(url, out, .true.)
+    call html_escape(site_url(url, options), out, .true.)
     call add(out, '"')
     if (len(title) > 0) then
         call add(out, ' title="')
@@ -2541,11 +2542,37 @@ recursive subroutine write_link(t, label, url, title, options, out, depth)
     call add(out, '</a>')
 end subroutine write_link
 
+!> Where relative `url` leads in the site. A Markdown file is a page, `.md` becoming `.html`, so
+!> links work both in the repository and in the site. With `page_prefix`, as on the front page,
+!> a path into the static pages leads to `page/`.
+function site_url(url, options) result(site)
+    character(len=*), intent(in) :: url             !! the address
+    type(markdown_options_t), intent(in) :: options !! what rendering depends on
+    character(len=:), allocatable :: site
+    character(len=:), allocatable :: path
+    integer :: hash
+
+    site = url
+    if (len(url) == 0) return
+    if (url(1:1) == '/' .or. url(1:1) == '#' .or. index(url, ':') > 0) return
+    hash = index(url, '#')
+    if (hash == 0) hash = index(url, '?')
+    if (hash == 0) hash = len(url) + 1
+    path = url(:hash - 1)
+    if (starts_with(path, './')) path = path(3:)
+    if (allocated(options%page_prefix)) then
+        if (starts_with(path, options%page_prefix)) path = 'page/'//path(len(options%page_prefix) + 1:)
+    end if
+    if (ends_with(path, '.md')) path = path(:len(path) - 3)//'.html'
+    site = path//url(hash:)
+end function site_url
+
 !> Handle `![`: an image.
-subroutine inline_image(t, text, i, out, used)
+subroutine inline_image(t, text, i, options, out, used)
     type(tree_t), intent(in) :: t           !! the conversion
     character(len=*), intent(in) :: text    !! the text
     integer, intent(in) :: i                !! where it is
+    type(markdown_options_t), intent(in) :: options !! what rendering depends on
     type(buffer_t), intent(inout) :: out    !! the HTML
     integer, intent(out) :: used            !! how much was used
     character(len=:), allocatable :: url, title
@@ -2574,7 +2601,7 @@ subroutine inline_image(t, text, i, out, used)
     call add(out, '<img alt="')
     call html_escape(text(i + 2:close - 1), out, .true.)
     call add(out, '" src="')
-    call html_escape(url, out, .true.)
+    call html_escape(site_url(url, options), out, .true.)
     call add(out, '"')
     if (len(title) > 0) then
         call add(out, ' title="')

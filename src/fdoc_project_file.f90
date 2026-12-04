@@ -19,7 +19,7 @@ use fdoc_progress, only: warn
 implicit none
 private
 
-public :: parse_metadata, load_project, apply_toml_string, metadata_t
+public :: parse_metadata, load_project, apply_toml_string, metadata_t, drop_title
 
 type :: meta_item_t
     !! A metadata key and the values given for it.
@@ -186,6 +186,8 @@ subroutine load_project(path, directory, s, body, stat, errmsg)
     body = join(meta%body, achar(10))
     do k = 1, size(meta%items)
         associate (item => meta%items(k))
+            ! fo_ keys belong to the fo build driver, which reads the same file.
+            if (starts_with(item%key, 'fo_')) cycle
             if (.not. is_option(item%key)) then
                 call warn("In '"//file//"': Ignoring unknown Ford metadata key '"//item%key//"'")
                 cycle
@@ -198,6 +200,23 @@ subroutine load_project(path, directory, s, body, stat, errmsg)
         end associate
     end do
 end subroutine load_project
+
+!> Drop a first heading that only repeats the project name, as README.md often starts, since the
+!> front page shows that name as its title already.
+subroutine drop_title(body, project)
+    character(len=:), allocatable, intent(inout) :: body    !! the front page text
+    character(len=*), intent(in) :: project                 !! the project name
+    integer :: first, eol
+
+    if (.not. allocated(body)) return
+    first = verify(body, ' '//achar(10)//achar(13))
+    if (first == 0) return
+    eol = index(body(first:), achar(10))
+    if (eol == 0) eol = len(body) - first + 2
+    if (body(first:min(first + 1, len(body))) /= '# ') return
+    if (lowercase(strip(body(first + 2:first + eol - 2))) /= lowercase(strip(project))) return
+    body = body(min(first + eol, len(body) + 1):)
+end subroutine drop_title
 
 !> Read the `[extra.fdoc]` or `[extra.ford]` table of `fpm.toml` file `path`, if there is one.
 subroutine load_fpm_settings(path, s, found, front, stat, errmsg)
@@ -273,6 +292,7 @@ subroutine apply_table(table, s, stat, errmsg)
     do k = 1, size(keys)
         key = keys(k)%key
         if (key == 'front_page' .or. key == 'front_page_file') cycle
+        if (starts_with(key, 'fo_')) cycle
         if (.not. is_option(key)) then
             call warn("Ignoring unknown Ford option '"//key//"'")
             cycle

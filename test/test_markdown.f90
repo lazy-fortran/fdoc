@@ -28,6 +28,7 @@ subroutine collect_markdown(testsuite)
                 new_unittest("math", test_math), &
                 new_unittest("inline math between dollars", test_dollar_math), &
                 new_unittest("include directives shown as code", test_include_as_code), &
+                new_unittest("links to Markdown files lead to pages", test_page_links), &
                 new_unittest("table of contents", test_toc), &
                 new_unittest("typographic punctuation", test_smarty) &
                 ]
@@ -139,6 +140,19 @@ subroutine test_math(error)
     type(error_type), allocatable, intent(out) :: error  !! the failure, if any
     call expect(error, 'a \(x_1*y*z\) b', '<p>a <script type="math/tex">x_1*y*z</script> b</p>')
 end subroutine test_math
+
+!> Checks: a relative link to a Markdown file leads to its page, and on the front page a link into
+!> the page directory leads into `page/`.
+subroutine test_page_links(error)
+    type(error_type), allocatable, intent(out) :: error  !! the failure, if any
+    type(markdown_options_t) :: options
+
+    call expect(error, '[a](x/y.md#s) [b](https://h/y.md)', '<p><a href="x/y.html#s">a</a> <a href="https://h/y.md">b</a></p>')
+    if (allocated(error)) return
+    options%page_prefix = 'doc/'
+    call expect(error, '[u](./doc/user/index.md) ![p](doc/p.svg)', &
+                '<p><a href="page/user/index.html">u</a> <img alt="p" src="page/p.svg"></p>', options)
+end subroutine test_page_links
 
 !> Checks: inline math between dollars, as GitHub writes it, and dollars that stay text.
 subroutine test_dollar_math(error)
